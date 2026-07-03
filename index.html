@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAG//SYSTEM · CHROMADB · v2.4</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --void:    #000308;
+      --surf:    #020E19;
+      --surf2:   #041525;
+      --cyan:    #00F5FF;
+      --magenta: #FF006E;
+      --yellow:  #FFE600;
+      --green:   #00FF41;
+      --text:    #90C8D8;
+      --dim:     #2E6070;
+      --dim2:    #1A3A48;
+      --glow-c:  rgba(0,245,255,0.65);
+      --glow-m:  rgba(255,0,110,0.65);
+      --glow-g:  rgba(0,255,65,0.6);
+    }
+
+    html, body { height: 100%; }
+
+    body {
+      background: var(--void);
+      color: var(--text);
+      font-family: 'Share Tech Mono', monospace;
+      min-height: 100vh;
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    /* ── GRID BACKGROUND ── */
+    .bg-grid {
+      position: fixed; inset: 0; z-index: 0; pointer-events: none;
+      background-image:
+        linear-gradient(rgba(0,245,255,0.055) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,245,255,0.055) 1px, transparent 1px);
+      background-size: 44px 44px;
+    }
+
+    /* ── SCANLINE OVERLAY ── */
+    .scanlines {
+      position: fixed; inset: 0; z-index: 9000; pointer-events: none;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent 0px, transparent 3px,
+        rgba(0,245,255,0.014) 3px, rgba(0,245,255,0.014) 4px
+      );
+    }
+
+    /* ── AMBIENT GLOWS ── */
+    .glow-tl {
+      position: fixed; top:-120px; left:-80px;
+      width:420px; height:420px;
+      background: radial-gradient(circle, rgba(0,245,255,0.10) 0%, transparent 68%);
+      pointer-events: none; z-index: 0;
+    }
+    .glow-br {
+      position: fixed; bottom:-100px; right:-80px;
+      width:380px; height:380px;
+      background: radial-gradient(circle, rgba(255,0,110,0.09) 0%, transparent 68%);
+      pointer-events: none; z-index: 0;
+    }
+
+    /* ─────────────────────────────────────────
+       NAVBAR
+    ───────────────────────────────────────── */
+    nav {
+      position: sticky; top: 0; z-index: 500;
+      background: rgba(0,3,8,0.94);
+      border-bottom: 1px solid var(--dim2);
+      backdrop-filter: blur(14px);
+    }
+
+    /* Animated neon accent line at top of nav */
+    nav::before {
+      content: '';
+      position: absolute; top: 0; left: 0; right: 0; height: 2px;
+      background: linear-gradient(90deg,
+        transparent 0%, var(--cyan) 20%, var(--magenta) 50%, var(--cyan) 80%, transparent 100%);
+      opacity: 0.7;
+      animation: nav-sweep 5s ease-in-out infinite;
+    }
+    @keyframes nav-sweep {
+      0%,100% { background-position: 0% 0; opacity: 0.5; }
+      50%      { background-position: 100% 0; opacity: 1; }
+    }
+
+    .nav-inner {
+      max-width: 1320px; margin: 0 auto; padding: 0 28px;
+      height: 60px;
+      display: flex; align-items: center; justify-content: space-between; gap: 20px;
+    }
+
+    /* Logo */
+    .nav-logo { display: flex; align-items: center; gap: 12px; text-decoration: none; }
+
+    .logo-hex {
+      position: relative; width: 32px; height: 32px;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .logo-hex svg { position: absolute; inset: 0; animation: hex-spin 10s linear infinite; }
+    @keyframes hex-spin { to { transform: rotate(360deg); } }
+    .logo-hex-glyph { position: relative; z-index:1; color: var(--cyan); font-size: 15px; }
+
+    .logo-wordmark {
+      font-family: 'Orbitron', monospace;
+      font-size: 14px; font-weight: 700;
+      color: var(--cyan);
+      text-shadow: 0 0 14px var(--glow-c);
+      letter-spacing: 0.1em;
+    }
+    .logo-wordmark em { color: var(--magenta); font-style: normal; text-shadow: 0 0 14px var(--glow-m); }
+
+    /* Center meta */
+    .nav-meta {
+      display: flex; align-items: center; gap: 18px;
+      font-size: 10px; color: var(--dim); letter-spacing: 0.12em;
+    }
+    .nav-meta .sep { color: var(--dim2); }
+
+    /* Right side */
+    .nav-right { display: flex; align-items: center; gap: 18px; }
+
+    .status-badge {
+      display: flex; align-items: center; gap: 8px;
+      padding: 5px 14px;
+      border: 1px solid rgba(0,255,65,0.28);
+      background: rgba(0,255,65,0.04);
+      font-size: 10px; color: var(--green); letter-spacing: 0.14em;
+      clip-path: polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);
+    }
+
+    .status-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px var(--glow-g);
+      animation: blink 1.5s step-end infinite;
+    }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.15} }
+
+    .nav-link {
+      font-size: 11px; color: var(--dim); letter-spacing: 0.08em;
+      text-decoration: none; transition: color 0.2s, text-shadow 0.2s;
+      border-bottom: 1px solid transparent;
+    }
+    .nav-link:hover {
+      color: var(--cyan);
+      text-shadow: 0 0 10px var(--glow-c);
+      border-bottom-color: var(--cyan);
+    }
+
+    /* ─────────────────────────────────────────
+       HERO
+    ───────────────────────────────────────── */
+    .hero {
+      position: relative; z-index: 1;
+      max-width: 1320px; margin: 0 auto;
+      padding: 80px 28px 52px;
+      text-align: center;
+    }
+
+    .boot-line {
+      font-size: 11px; color: var(--dim);
+      letter-spacing: 0.1em; margin-bottom: 32px;
+    }
+    .cursor {
+      color: var(--green);
+      text-shadow: 0 0 8px var(--glow-g);
+      animation: blink 0.9s step-end infinite;
+    }
+
+    /* ─── GLITCH TITLE ─── */
+    .glitch-wrap { display: inline-block; position: relative; margin-bottom: 8px; }
+
+    .glitch {
+      font-family: 'Orbitron', monospace;
+      font-size: clamp(36px, 5.8vw, 68px);
+      font-weight: 900;
+      color: var(--cyan);
+      text-shadow:
+        0 0 8px  rgba(0,245,255,1),
+        0 0 20px rgba(0,245,255,0.6),
+        0 0 50px rgba(0,245,255,0.25);
+      letter-spacing: 0.04em;
+      position: relative;
+      display: inline-block;
+    }
+
+    /* Glitch ghost layers */
+    .glitch::before,
+    .glitch::after {
+      content: attr(data-text);
+      position: absolute; left: 0; top: 0;
+      font-family: inherit; font-size: inherit;
+      font-weight: inherit; letter-spacing: inherit;
+      width: 100%; height: 100%;
+    }
+    .glitch::before {
+      color: var(--magenta);
+      text-shadow: none;
+      animation: glitch-a 5s infinite linear;
+    }
+    .glitch::after {
+      color: var(--cyan);
+      text-shadow: none; opacity: 0.6;
+      animation: glitch-b 5s infinite linear;
+    }
+
+    @keyframes glitch-a {
+      0%,82%,100% { clip-path: inset(0 0 100% 0); transform: translate(0,0); }
+      83% { clip-path: inset(28% 0 52% 0); transform: translate(-6px, 2px); }
+      85% { clip-path: inset(64% 0 14% 0); transform: translate(5px,-2px); }
+      87% { clip-path: inset(8%  0 78% 0); transform: translate(-3px, 1px); }
+      89% { clip-path: inset(0 0 100% 0);  transform: translate(0,0); }
+    }
+    @keyframes glitch-b {
+      0%,85%,100% { clip-path: inset(0 0 100% 0); transform: translate(0,0); }
+      86% { clip-path: inset(48% 0 28% 0); transform: translate(5px, 0); }
+      88% { clip-path: inset(18% 0 62% 0); transform: translate(-4px,-2px); }
+      90% { clip-path: inset(0 0 100% 0);  transform: translate(0,0); }
+    }
+
+    .subtitle {
+      font-family: 'Orbitron', monospace;
+      font-size: clamp(12px, 1.8vw, 17px);
+      color: var(--magenta);
+      text-shadow: 0 0 14px var(--glow-m);
+      letter-spacing: 0.16em;
+      margin-bottom: 24px;
+    }
+
+    .neon-rule {
+      width: 420px; max-width: 90%;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+      margin: 0 auto 22px; opacity: 0.35;
+    }
+
+    .hero-desc {
+      font-size: 12px; color: var(--dim);
+      max-width: 460px; margin: 0 auto 40px;
+      line-height: 2.1; letter-spacing: 0.06em;
+    }
+
+    /* Feature pills */
+    .pills {
+      display: flex; align-items: center; justify-content: center;
+      flex-wrap: wrap; gap: 10px; margin-bottom: 64px;
+    }
+    .pill {
+      padding: 8px 18px;
+      border: 1px solid var(--dim2);
+      background: rgba(0,245,255,0.025);
+      font-size: 10px; color: var(--dim); letter-spacing: 0.12em;
+      text-transform: uppercase;
+      clip-path: polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);
+      transition: border-color 0.2s, color 0.2s, background 0.2s, text-shadow 0.2s;
+      cursor: default;
+    }
+    .pill:hover {
+      border-color: var(--cyan);
+      color: var(--cyan);
+      background: rgba(0,245,255,0.06);
+      text-shadow: 0 0 10px var(--glow-c);
+    }
+
+    /* ─────────────────────────────────────────
+       APP SECTION
+    ───────────────────────────────────────── */
+    .app-section {
+      position: relative; z-index: 1;
+      max-width: 1320px; margin: 0 auto;
+      padding: 0 28px 72px;
+    }
+
+    /* HUD header row */
+    .hud-header {
+      display: flex; align-items: center; gap: 14px; margin-bottom: 18px;
+    }
+    .hud-label {
+      font-size: 10px; color: var(--magenta); letter-spacing: 0.18em;
+      text-transform: uppercase; text-shadow: 0 0 10px var(--glow-m);
+      flex-shrink: 0;
+    }
+    .hud-line {
+      flex: 1; height: 1px;
+      background: linear-gradient(90deg, var(--dim2) 0%, transparent 100%);
+    }
+    .hud-node {
+      font-size: 10px; color: var(--dim); letter-spacing: 0.12em; flex-shrink: 0;
+    }
+
+    /* Outer container — carries neon glow */
+    .iframe-outer {
+      position: relative;
+      box-shadow:
+        0 0 28px rgba(0,245,255,0.14),
+        0 0 80px rgba(0,245,255,0.06),
+        0 32px 100px rgba(0,0,0,0.7);
+    }
+
+    /* Corner bracket decorations */
+    .corner { position: absolute; width: 26px; height: 26px; z-index: 10; }
+    .corner-tl {
+      top:-2px; left:-2px;
+      border-top: 2px solid var(--cyan); border-left: 2px solid var(--cyan);
+      box-shadow: -3px -3px 16px var(--glow-c), inset 3px 3px 8px rgba(0,245,255,0.15);
+    }
+    .corner-tr {
+      top:-2px; right:-2px;
+      border-top: 2px solid var(--cyan); border-right: 2px solid var(--cyan);
+      box-shadow: 3px -3px 16px var(--glow-c), inset -3px 3px 8px rgba(0,245,255,0.15);
+    }
+    .corner-bl {
+      bottom:-2px; left:-2px;
+      border-bottom: 2px solid var(--magenta); border-left: 2px solid var(--magenta);
+      box-shadow: -3px 3px 16px var(--glow-m), inset 3px -3px 8px rgba(255,0,110,0.15);
+    }
+    .corner-br {
+      bottom:-2px; right:-2px;
+      border-bottom: 2px solid var(--magenta); border-right: 2px solid var(--magenta);
+      box-shadow: 3px 3px 16px var(--glow-m), inset -3px -3px 8px rgba(255,0,110,0.15);
+    }
+
+    /* Main iframe box */
+    .iframe-box {
+      border: 1px solid var(--dim2);
+      background: var(--surf);
+      overflow: hidden;
+    }
+
+    /* ── Toolbar ── */
+    .iframe-toolbar {
+      background: var(--surf2);
+      border-bottom: 1px solid var(--dim2);
+      padding: 10px 18px;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    }
+    .toolbar-left {
+      display: flex; align-items: center; gap: 10px;
+      font-size: 11px; color: var(--dim); flex-shrink: 0;
+    }
+    .tb-exec {
+      color: var(--green);
+      text-shadow: 0 0 8px var(--glow-g);
+      letter-spacing: 0.06em;
+    }
+    .toolbar-center {
+      flex: 1; text-align: center;
+      font-size: 11px;
+    }
+    .url-pill {
+      display: inline-block;
+      background: rgba(0,245,255,0.03);
+      border: 1px solid rgba(0,245,255,0.12);
+      padding: 4px 16px;
+      color: var(--dim); letter-spacing: 0.04em;
+    }
+    .toolbar-right {
+      font-size: 10px; color: var(--dim);
+      letter-spacing: 0.1em; flex-shrink: 0;
+    }
+
+    /* ── iframe ── */
+    .iframe-box iframe {
+      width: 100%; height: 720px;
+      border: none; display: block;
+      background: var(--surf);
+    }
+
+    /* ── Status bar ── */
+    .status-bar {
+      background: var(--surf2);
+      border-top: 1px solid var(--dim2);
+      padding: 7px 18px;
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 10px; color: var(--dim); letter-spacing: 0.1em;
+      flex-wrap: wrap; gap: 8px;
+    }
+    .sb-green { color: var(--green); text-shadow: 0 0 6px var(--glow-g); }
+    .sb-yellow { color: var(--yellow); }
+    .sb-cyan   { color: var(--cyan);   opacity: 0.7; }
+
+    /* ─────────────────────────────────────────
+       FOOTER
+    ───────────────────────────────────────── */
+    footer {
+      position: relative; z-index: 1;
+      border-top: 1px solid var(--dim2);
+      padding: 26px 28px;
+    }
+    .footer-inner {
+      max-width: 1320px; margin: 0 auto;
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 14px;
+    }
+    .footer-text { font-size: 11px; color: var(--dim); letter-spacing: 0.06em; }
+    .footer-text a { color: var(--cyan); text-decoration: none; }
+    .footer-text a:hover { text-shadow: 0 0 8px var(--glow-c); }
+
+    .tech-stack { display: flex; gap: 8px; flex-wrap: wrap; }
+    .tech-tag {
+      font-size: 10px; color: var(--dim);
+      border: 1px solid var(--dim2); padding: 3px 10px;
+      letter-spacing: 0.1em;
+      clip-path: polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px);
+    }
+
+    /* ─────────────────────────────────────────
+       RESPONSIVE & A11Y
+    ───────────────────────────────────────── */
+    @media (prefers-reduced-motion: reduce) {
+      .glitch::before, .glitch::after,
+      .status-dot, nav::before,
+      .logo-hex svg { animation: none; }
+    }
+
+    @media (max-width: 720px) {
+      .nav-meta, .nav-link { display: none; }
+      .hero { padding: 48px 18px 36px; }
+      .app-section { padding: 0 18px 48px; }
+      .toolbar-center { display: none; }
+      .toolbar-right { display: none; }
+      .iframe-box iframe { height: 560px; }
+      .footer-inner { flex-direction: column; align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Background layers -->
+<div class="bg-grid"></div>
+<div class="scanlines"></div>
+<div class="glow-tl"></div>
+<div class="glow-br"></div>
+
+<!-- ════════════════════════════
+     NAVBAR
+════════════════════════════ -->
+<nav>
+  <div class="nav-inner">
+
+    <a href="#" class="nav-logo">
+      <div class="logo-hex">
+        <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" width="32" height="32">
+          <polygon points="16,1 30,8.5 30,23.5 16,31 2,23.5 2,8.5"
+                   stroke="rgba(0,245,255,0.55)" stroke-width="1.2"/>
+        </svg>
+        <span class="logo-hex-glyph">◈</span>
+      </div>
+      <span class="logo-wordmark">RAG<em>//</em>SYSTEM</span>
+    </a>
+
+    <div class="nav-meta">
+      <span>CHROMADB</span><span class="sep">·</span>
+      <span>GROQ.API</span><span class="sep">·</span>
+      <span>GRADIO</span><span class="sep">·</span>
+      <span>v2.4.1</span>
+    </div>
+
+    <div class="nav-right">
+      <div class="status-badge">
+        <div class="status-dot"></div>
+        SYS_ONLINE
+      </div>
+      <a href="https://huggingface.co/spaces/mikkatsuki/rag-chromadb-gradio"
+         target="_blank" rel="noopener" class="nav-link">HF_SPACE ↗</a>
+    </div>
+
+  </div>
+</nav>
+
+<!-- ════════════════════════════
+     HERO
+════════════════════════════ -->
+<section class="hero">
+
+  <p class="boot-line">
+    &gt;&nbsp;INITIALIZING KNOWLEDGE RETRIEVAL MODULE...&nbsp;<span class="cursor">█</span>
+  </p>
+
+  <div class="glitch-wrap">
+    <h1 class="glitch" data-text="知識檢索增強">知識檢索增強</h1>
+  </div>
+
+  <p class="subtitle">RETRIEVAL · AUGMENTED · GENERATION</p>
+
+  <div class="neon-rule"></div>
+
+  <p class="hero-desc">
+    基於 ChromaDB 向量資料庫與 Groq 推論引擎<br/>
+    多策略智慧問答 &nbsp;·&nbsp; 語義搜尋 &nbsp;·&nbsp; PDF 解析 &nbsp;·&nbsp; 即時生成
+  </p>
+
+  <div class="pills">
+    <div class="pill">⬡ CHROMA.VEC</div>
+    <div class="pill">⚡ GROQ.LLM</div>
+    <div class="pill">☰ PDF.PARSE</div>
+    <div class="pill">⌖ SEMANTIC.SEARCH</div>
+    <div class="pill">∿ MULTI.STRATEGY</div>
+  </div>
+
+</section>
+
+<!-- ════════════════════════════
+     APP IFRAME
+════════════════════════════ -->
+<section class="app-section">
+
+  <div class="hud-header">
+    <span class="hud-label">// SYSTEM INTERFACE</span>
+    <div class="hud-line"></div>
+    <span class="hud-node">[NODE:HF-SPACES]</span>
+  </div>
+
+  <div class="iframe-outer">
+    <!-- Neon corner brackets -->
+    <div class="corner corner-tl"></div>
+    <div class="corner corner-tr"></div>
+    <div class="corner corner-bl"></div>
+    <div class="corner corner-br"></div>
+
+    <div class="iframe-box">
+
+      <!-- Terminal toolbar -->
+      <div class="iframe-toolbar">
+        <div class="toolbar-left">
+          <span class="tb-exec">▶ EXEC</span>
+          <span>gradio.runtime</span>
+        </div>
+        <div class="toolbar-center">
+          <span class="url-pill">mikkatsuki-rag-chromadb-gradio.hf.space</span>
+        </div>
+        <div class="toolbar-right">HF.SPACES · PY.3.11</div>
+      </div>
+
+      <!--
+        上傳修復重點：
+        ① 絕對不要加 sandbox 屬性（會封鎖 form-action）
+        ② allow 要包含 clipboard-read/write + downloads
+        ③ 不在父頁面設定任何 CSP 限制 connect-src
+      -->
+      <iframe
+        src="https://mikkatsuki-rag-chromadb-gradio.hf.space"
+        frameborder="0"
+        title="RAG ChromaDB Gradio System"
+        allow="clipboard-read; clipboard-write; microphone; camera; downloads; fullscreen"
+        loading="lazy"
+      ></iframe>
+
+      <!-- Status bar -->
+      <div class="status-bar">
+        <span><span class="sb-green">■</span>&nbsp;PROCESS RUNNING</span>
+        <span class="sb-yellow">⚠&nbsp;UPLOAD MAX: 50MB · PDF ONLY</span>
+        <span class="sb-cyan">CHROMADB · GROQ · GRADIO</span>
+      </div>
+
+    </div>
+  </div>
+
+</section>
+
+<!-- ════════════════════════════
+     FOOTER
+════════════════════════════ -->
+<footer>
+  <div class="footer-inner">
+    <span class="footer-text">
+      &gt;&nbsp;RAG//SYSTEM&nbsp;·&nbsp;BUILT BY&nbsp;
+      <a href="https://huggingface.co/mikkatsuki" target="_blank" rel="noopener">mikkatsuki</a>
+    </span>
+    <div class="tech-stack">
+      <span class="tech-tag">CHROMADB</span>
+      <span class="tech-tag">GROQ</span>
+      <span class="tech-tag">GRADIO</span>
+      <span class="tech-tag">HF.SPACES</span>
+      <span class="tech-tag">PYTHON</span>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
